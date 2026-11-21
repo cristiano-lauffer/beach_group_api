@@ -45,7 +45,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.WithOrigins("http://localhost:5173", "http://localhost:3000") // Portas padrão do Vite/React
+        policy.WithOrigins("http://localhost:5173", "http://localhost:3000","http://localhost:5174") // Portas padrão do Vite/React
               .AllowAnyHeader()
               .AllowAnyMethod();
     });
