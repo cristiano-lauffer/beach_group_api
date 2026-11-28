@@ -23,4 +23,9 @@ public class Reserva
     public DateTime DatCriacao { get; set; }
 
     public DateTime DatAlteracao { get; set; }
+
+    // Não são colunas da tabela reservas: vêm do JOIN com usuarios e quadras
+    public string? NomeUsuario { get; set; }
+
+    public string? NomeQuadra { get; set; }
 }

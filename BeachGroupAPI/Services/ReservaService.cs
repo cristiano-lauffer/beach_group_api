@@ -1,6 +1,7 @@
 ﻿using BeachGroupAPI.DAL;
 using BeachGroupAPI.DTO;
 using BeachGroupAPI.Model;
+using MySqlConnector;
 
 namespace BeachGroupAPI.Services;
 
@@ -20,12 +21,21 @@ public class ReservaService
         _quadraRepository = quadraRepository;
     }
 
-    public async Task<Reserva?> CriarAsync(CriarReservaDto dto)
+    // Retorna a reserva criada, ou null + a mensagem de erro que vai para o front
+    public async Task<(Reserva? Reserva, string? Erro)> CriarAsync(CriarReservaDto dto)
     {
         //valida horário
         if (dto.HorInicio < 6 || dto.HorInicio > 23)
         {
-            return null;
+            return (null, "Horário inválido. As reservas são das 6h às 23h.");
+        }
+
+        // valida data/hora no passado
+        var agora = DateTime.Now;
+        if (dto.DatReserva.Date < agora.Date
+            || (dto.DatReserva.Date == agora.Date && dto.HorInicio <= agora.Hour))
+        {
+            return (null, "Não é possível reservar uma data ou horário que já passou.");
         }
 
         // valida usuário
@@ -34,7 +44,7 @@ public class ReservaService
 
         if (usuario == null)
         {
-            return null;
+            return (null, "Usuário não encontrado.");
         }
 
         // valida quadra
@@ -43,7 +53,13 @@ public class ReservaService
 
         if (quadra == null)
         {
-            return null;
+            return (null, "Quadra não encontrada.");
+        }
+
+        // valida horário de funcionamento da quadra
+        if (!EstaNoHorarioDeFuncionamento(quadra, dto.HorInicio))
+        {
+            return (null, $"A quadra {quadra.Nome} funciona das {quadra.HorFuncionamentoInicio}h às {quadra.HorFuncionamentoFim}h.");
         }
 
         // valida conflito de horário
@@ -56,7 +72,7 @@ public class ReservaService
 
         if (existeReserva)
         {
-            return null;
+            return (null, "Este horário já está reservado para esta quadra.");
         }
 
         var reserva = new Reserva
@@ -78,7 +94,18 @@ public class ReservaService
             DatAlteracao = DateTime.Now
         };
 
-        return await _reservaRepository.CriarAsync(reserva);
+        try
+        {
+            var criada = await _reservaRepository.CriarAsync(reserva);
+            criada.NomeUsuario = usuario.NomUsuario;
+            criada.NomeQuadra = quadra.Nome;
+            return (criada, null);
+        }
+        catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.DuplicateKeyEntry)
+        {
+            // Duas pessoas reservando o mesmo horário ao mesmo tempo (uk_reserva_horario)
+            return (null, "Este horário já está reservado para esta quadra.");
+        }
     }
 
     public async Task<IEnumerable<Reserva>> ListarTodosAsync()
@@ -100,5 +127,36 @@ public class ReservaService
         }
         await _reservaRepository.DeletarAsync(id);
         return true;
+    }
+
+    public async Task<bool> ExisteReservaDoUsuarioAsync(long oidUsuario)
+    {
+        return await _reservaRepository.ExisteReservaDoUsuarioAsync(oidUsuario);
+    }
+
+    public async Task<bool> ExisteReservaDaQuadraAsync(long oidQuadra)
+    {
+        return await _reservaRepository.ExisteReservaDaQuadraAsync(oidQuadra);
+    }
+
+    // A reserva é de 1h começando em horInicio, então precisa terminar até o horário de fechamento.
+    // Ex.: quadra das 8h às 22h aceita reservas com início das 8h até as 21h.
+    // Se o fim for menor que o início (ex.: 18h às 2h), a quadra vira a madrugada.
+    private static bool EstaNoHorarioDeFuncionamento(QuadraDto quadra, int horInicio)
+    {
+        var inicio = quadra.HorFuncionamentoInicio;
+        var fim = quadra.HorFuncionamentoFim;
+
+        if (inicio == fim)
+        {
+            return true; // sem restrição cadastrada
+        }
+
+        if (inicio < fim)
+        {
+            return horInicio >= inicio && horInicio < fim;
+        }
+
+        return horInicio >= inicio || horInicio < fim;
     }
 }
