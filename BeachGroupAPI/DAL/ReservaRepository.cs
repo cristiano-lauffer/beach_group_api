@@ -13,23 +13,32 @@ public class ReservaRepository
         _dataSource = dataSource;
     }
 
+    // SELECT base com o nome do usuário e da quadra (JOIN), usado nas consultas de reservas
+    private const string SelectReservas = """
+        SELECT
+            r.oid_reserva AS OidReserva,
+            r.oid_usuario AS OidUsuario,
+            u.nom_usuario AS NomeUsuario,
+            r.oid_quadra AS OidQuadra,
+            q.nom_quadra AS NomeQuadra,
+            r.dat_reserva AS DatReserva,
+            r.hor_inicio AS HorInicio,
+            r.vlr_reserva AS VlrReserva,
+            r.ind_confirmada AS IndConfirmada,
+            r.ind_pago AS IndPago,
+            r.vlr_multa_cancelamento AS VlrMultaCancelamento,
+            r.dat_criacao AS DatCriacao,
+            r.dat_alteracao AS DatAlteracao
+        FROM reservas r
+        INNER JOIN usuarios u ON u.oid_usuario = r.oid_usuario
+        INNER JOIN quadras q ON q.oid_quadra = r.oid_quadra
+
+        """;
+
     public async Task<IEnumerable<Reserva>> ListarTodosAsync()
     {
-        const string sql = """
-        SELECT
-            oid_reserva AS OidReserva,
-            oid_usuario AS OidUsuario,
-            oid_quadra AS OidQuadra,
-            dat_reserva AS DatReserva,
-            hor_inicio AS HorInicio,
-            vlr_reserva AS VlrReserva,
-            ind_confirmada AS IndConfirmada,
-            ind_pago AS IndPago,
-            vlr_multa_cancelamento AS VlrMultaCancelamento,
-            dat_criacao AS DatCriacao,
-            dat_alteracao AS DatAlteracao
-        FROM reservas
-        ORDER BY dat_reserva, hor_inicio
+        const string sql = SelectReservas + """
+        ORDER BY r.dat_reserva, r.hor_inicio
         """;
 
         await using var connection =
@@ -40,21 +49,8 @@ public class ReservaRepository
 
     public async Task<Reserva?> BuscarPorIdAsync(long id)
     {
-        const string sql = """
-        SELECT
-            oid_reserva AS OidReserva,
-            oid_usuario AS OidUsuario,
-            oid_quadra AS OidQuadra,
-            dat_reserva AS DatReserva,
-            hor_inicio AS HorInicio,
-            vlr_reserva AS VlrReserva,
-            ind_confirmada AS IndConfirmada,
-            ind_pago AS IndPago,
-            vlr_multa_cancelamento AS VlrMultaCancelamento,
-            dat_criacao AS DatCriacao,
-            dat_alteracao AS DatAlteracao
-        FROM reservas
-        WHERE oid_reserva = @Id
+        const string sql = SelectReservas + """
+        WHERE r.oid_reserva = @Id
         """;
 
         await using var connection =
@@ -153,6 +149,42 @@ public class ReservaRepository
                 new { Id = id }
             );
         return linhasAfetadas > 0;
+    }
+
+    // Usado para impedir a exclusão de usuário que tenha reservas (FK fk_reserva_usuario)
+    public async Task<bool> ExisteReservaDoUsuarioAsync(long oidUsuario)
+    {
+        const string sql = """
+        SELECT COUNT(*)
+        FROM reservas
+        WHERE oid_usuario = @OidUsuario
+        """;
+        await using var connection =
+            await _dataSource.OpenConnectionAsync();
+        var quantidade =
+            await connection.ExecuteScalarAsync<int>(
+                sql,
+                new { OidUsuario = oidUsuario }
+            );
+        return quantidade > 0;
+    }
+
+    // Usado para impedir a exclusão de quadra que tenha reservas (FK fk_reserva_quadra)
+    public async Task<bool> ExisteReservaDaQuadraAsync(long oidQuadra)
+    {
+        const string sql = """
+        SELECT COUNT(*)
+        FROM reservas
+        WHERE oid_quadra = @OidQuadra
+        """;
+        await using var connection =
+            await _dataSource.OpenConnectionAsync();
+        var quantidade =
+            await connection.ExecuteScalarAsync<int>(
+                sql,
+                new { OidQuadra = oidQuadra }
+            );
+        return quantidade > 0;
     }
 
 }

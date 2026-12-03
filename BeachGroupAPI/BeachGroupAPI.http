@@ -74,16 +74,19 @@ Accept: application/json
 ### Listar Reservas
 
 GET {{base_url}}/api/reservas
+Authorization: Bearer {{login.response.body.$.token}}
 Accept: application/json
 
 ### Buscar Reserva
 
 GET {{base_url}}/api/reservas/1
+Authorization: Bearer {{login.response.body.$.token}}
 Accept: application/json
 
 ### Criar Reserva
 
 POST {{base_url}}/api/reservas
+Authorization: Bearer {{login.response.body.$.token}}
 Content-Type: application/json
 
 {

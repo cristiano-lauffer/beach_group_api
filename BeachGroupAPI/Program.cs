@@ -45,7 +45,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.WithOrigins("http://localhost:5173", "http://localhost:3000") // Portas padrão do Vite/React
+        policy.WithOrigins("http://localhost:5173", "http://localhost:3000","http://localhost:5174") // Portas padrão do Vite/React
               .AllowAnyHeader()
               .AllowAnyMethod();
     });
@@ -70,18 +70,27 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-
-app.UseHttpsRedirection();
+else
+{
+    // Em desenvolvimento o front chama a API em http://localhost:5000.
+    // Redirecionar para https quebraria as requisições do navegador (CORS não segue redirect no preflight).
+    app.UseHttpsRedirection();
+}
 
 app.UseCors("AllowReactApp");
 
+// Valida o token JWT enviado no cabeçalho "Authorization: Bearer <token>"
+app.UseAuthentication();
+app.UseAuthorization();
+
 // Endpoints
+// Todos exigem usuário logado (token JWT), exceto o cadastro de usuário e o login.
 
 //------------------------------------
 // Usuários
 //------------------------------------
 
-//cadastro de usuário
+//cadastro de usuário (público, usado na tela de cadastro)
 app.MapPost("/api/usuarios", async (
     CriarUsuarioDto dto,
     UsuarioService usuarioService) =>
@@ -109,7 +118,7 @@ app.MapGet("/api/usuarios", async (UsuarioService usuarioService) =>
 {
     var usuarios = await usuarioService.ListarTodosAsync();
     return Results.Ok(usuarios);
-});
+}).RequireAuthorization();
 
 //buscar usuário por id
 app.MapGet("/api/usuarios/{id:long}", async (long id, UsuarioService usuarioService) =>
@@ -120,7 +129,7 @@ app.MapGet("/api/usuarios/{id:long}", async (long id, UsuarioService usuarioServ
         return Results.NotFound("Usuário não encontrado.");
     }
     return Results.Ok(usuario);
-});
+}).RequireAuthorization();
 
 //atualizar usuário por id
 app.MapPut("/api/usuarios/{id:long}", async (
@@ -134,26 +143,35 @@ app.MapPut("/api/usuarios/{id:long}", async (
         return Results.NotFound("Usuário não encontrado.");
     }
     return Results.Ok(usuarioAtualizado);
-});
+}).RequireAuthorization();
 
 
 //deletar usuário por id
-app.MapDelete("/api/usuarios/{id:long}", async (long id, UsuarioService usuarioService) =>
+app.MapDelete("/api/usuarios/{id:long}", async (
+    long id,
+    UsuarioService usuarioService,
+    ReservaService reservaService) =>
 {
     var usuario = await usuarioService.BuscarPorIdAsync(id);
     if (usuario == null)
     {
         return Results.NotFound("Usuário não encontrado.");
     }
+
+    if (await reservaService.ExisteReservaDoUsuarioAsync(id))
+    {
+        return Results.Conflict("Não é possível excluir: o usuário possui reservas. Cancele as reservas antes.");
+    }
+
     await usuarioService.DeletarAsync(id);
     return Results.Content("Usuário deletado com sucesso.");
-});
+}).RequireAuthorization();
 
 //------------------------------------
 // Login
 //------------------------------------
 
-//login de usuário
+//login de usuário (público)
 app.MapPost("/api/login", async (
     LoginDto login,
     UsuarioService usuarioService) =>
@@ -162,7 +180,7 @@ app.MapPost("/api/login", async (
 
     if (resultado == null)
     {
-    return Results.BadRequest("E-mail ou senha inválidos.");
+        return Results.Unauthorized();
     }
 
     return Results.Ok(resultado);
@@ -182,14 +200,14 @@ app.MapGet("/api/quadras/{id:long}", async (long id, QuadraService quadraService
     }
 
     return Results.Ok(quadra);
-});
+}).RequireAuthorization();
 
 //listar quadras
 app.MapGet("/api/quadras", async (QuadraService quadraService) =>
 {
     var usuarios = await quadraService.ListarTodosAsync();
     return Results.Ok(usuarios);
-});
+}).RequireAuthorization();
 
 //cadastrar quadras
 app.MapPost("/api/quadras", async (
@@ -214,7 +232,7 @@ app.MapPost("/api/quadras", async (
             quadra.DatCriacao
         }
     );
-});
+}).RequireAuthorization();
 
 //atualizar quadra por id
 app.MapPut("/api/quadras/{id:long}", async (
@@ -228,20 +246,29 @@ app.MapPut("/api/quadras/{id:long}", async (
         return Results.NotFound("Quadra não encontrada.");
     }
     return Results.Ok(quadra);
-});
+}).RequireAuthorization();
 
 
 //deletar quadra por id
-app.MapDelete("/api/quadras/{id:long}", async (long id, QuadraService quadraService) =>
+app.MapDelete("/api/quadras/{id:long}", async (
+    long id,
+    QuadraService quadraService,
+    ReservaService reservaService) =>
 {
     var quadra = await quadraService.BuscarPorOidAsync(id);
     if (quadra == null)
     {
         return Results.NotFound("Quadra não encontrada.");
     }
+
+    if (await reservaService.ExisteReservaDaQuadraAsync(id))
+    {
+        return Results.Conflict("Não é possível excluir: a quadra possui reservas. Cancele as reservas antes.");
+    }
+
     await quadraService.DeletarAsync(id);
     return Results.Content("Quadra deletada com sucesso.");
-});
+}).RequireAuthorization();
 
 
 //------------------------------------
@@ -255,7 +282,7 @@ app.MapGet("/api/reservas", async (
     var reservas = await reservaService.ListarTodosAsync();
 
     return Results.Ok(reservas);
-});
+}).RequireAuthorization();
 
 // buscar reserva por id
 app.MapGet("/api/reservas/{id:long}", async (
@@ -270,27 +297,25 @@ app.MapGet("/api/reservas/{id:long}", async (
     }
 
     return Results.Ok(reserva);
-});
+}).RequireAuthorization();
 
 // criar reserva
 app.MapPost("/api/reservas", async (
     CriarReservaDto dto,
     ReservaService reservaService) =>
 {
-    var reserva = await reservaService.CriarAsync(dto);
+    var (reserva, erro) = await reservaService.CriarAsync(dto);
 
     if (reserva == null)
     {
-        return Results.BadRequest(
-            "Usuário, quadra ou horário inválido."
-        );
+        return Results.BadRequest(erro ?? "Usuário, quadra ou horário inválido.");
     }
 
     return Results.Created(
         $"/api/reservas/{reserva.OidReserva}",
         reserva
     );
-});
+}).RequireAuthorization();
 
 // cancelar reserva
 app.MapDelete("/api/reservas/{id:long}", async (
@@ -303,7 +328,7 @@ app.MapDelete("/api/reservas/{id:long}", async (
         return Results.NotFound("Reserva não encontrada ou já cancelada.");
     }
     return Results.Content("Reserva cancelada com sucesso.");
-});
+}).RequireAuthorization();
 
 
 app.Run();
