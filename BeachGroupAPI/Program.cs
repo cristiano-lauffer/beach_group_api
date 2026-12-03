@@ -1,11 +1,12 @@
-using System.Text;
 using BeachGroupAPI;
 using BeachGroupAPI.DAL;
-using BeachGroupAPI.Services;
 using BeachGroupAPI.DTO;
+using BeachGroupAPI.Model;
+using BeachGroupAPI.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using MySqlConnector;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -137,13 +138,25 @@ app.MapPut("/api/usuarios/{id:long}", async (
     AtualizarUsuarioDto dto,
     UsuarioService usuarioService) =>
 {
-    var usuarioAtualizado = await usuarioService.AtualizarAsync(id, dto);
-    if (usuarioAtualizado == null)
+    try
     {
-        return Results.NotFound("Usuário não encontrado.");
+        var usuarioAtualizado = await usuarioService.AtualizarAsync(id, dto);
+        if (usuarioAtualizado == null)
+        {
+            return Results.NotFound("Usuário não encontrado.");
+        }
+
+        return Results.Ok(usuarioAtualizado);
     }
-    return Results.Ok(usuarioAtualizado);
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(ex.Message); // Retorna HTTP 400 com a mensagem de erro
+    }
+
+
 }).RequireAuthorization();
+
+
 
 
 //deletar usuário por id

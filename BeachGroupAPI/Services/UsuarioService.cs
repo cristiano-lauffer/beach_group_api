@@ -113,8 +113,17 @@ public class UsuarioService
         if (!string.IsNullOrWhiteSpace(dto.Nome))
             usuario.NomUsuario = dto.Nome;
 
-        if (!string.IsNullOrWhiteSpace(dto.Email))
+        // Validação do e-mail duplicado lançando exceção
+        if (!string.IsNullOrWhiteSpace(dto.Email) && dto.Email != usuario.NomEmail)
+        {
+            var usuarioExistente = await _usuarioRepository.BuscarPorEmailAsync(dto.Email);
+            if (usuarioExistente != null && usuarioExistente.OidUsuario != id)
+            {
+                // Lança a exceção que será capturada pelo 'catch' no Program.cs
+                throw new InvalidOperationException("O e-mail informado já está em uso por outra conta.");
+            }
             usuario.NomEmail = dto.Email;
+        }
 
         if (!string.IsNullOrWhiteSpace(dto.Senha))
         {
@@ -122,7 +131,6 @@ public class UsuarioService
         }
 
         usuario.DatAlteracao = DateTime.Now;
-
         await _usuarioRepository.AtualizarAsync(usuario);
 
         return new UsuarioDto
@@ -133,6 +141,9 @@ public class UsuarioService
             DatCriacao = usuario.DatCriacao
         };
     }
+
+
+
 
     //DELETAR - lógica de deleção de usuario
     public async Task<bool> DeletarAsync(long id)
